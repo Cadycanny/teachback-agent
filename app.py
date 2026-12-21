@@ -1,5 +1,6 @@
 import streamlit as st
-from agent import next_turn, new_state, MAX_QUESTIONS
+from agent import next_turn, new_state, score_explanation, MAX_QUESTIONS
+from rubric import RUBRIC, MAX_PER_CRITERION
 
 st.set_page_config(page_title="Teach-Back Agent", page_icon="🎓")
 st.title("🎓 Teach-Back Agent")
@@ -8,14 +9,12 @@ st.caption("Teach Pip a topic. Pip will ask questions until it understands.")
 if "history" not in st.session_state:
     st.session_state.history = []
     st.session_state.state = new_state()
+    st.session_state.report = None
 
 for m in st.session_state.history:
     role = "assistant" if m["role"] == "model" else "user"
     with st.chat_message(role):
         st.markdown(m["text"])
-
-if st.session_state.state["done"]:
-    st.success("Pip has finished learning. The score card comes next (M4).")
 
 prompt = st.chat_input(
     "Explain a topic to Pip...", disabled=st.session_state.state["done"]
@@ -39,6 +38,56 @@ if prompt:
             st.error("Google's AI is busy right now. Please send your message again in a few seconds.")
             st.caption(f"Details: {e}")
 
+# Score card: appears once Pip has finished learning
+if st.session_state.state["done"]:
+    if st.session_state.report is None:
+        with st.spinner("Scoring your explanation..."):
+            try:
+                st.session_state.report = score_explanation(
+                    st.secrets["GEMINI_API_KEY"],
+                    st.session_state.history,
+                    st.session_state.state,
+                )
+            except Exception as e:
+                st.error("Scoring failed. Click the button to try again.")
+                st.caption(f"Details: {e}")
+                if st.button("Retry scoring"):
+                    st.rerun()
+
+    report = st.session_state.report
+    if report:
+        st.divider()
+        st.header("📊 Your score card")
+        st.metric("Total score", f"{report['total']} / {report['max']}")
+        st.write(report["summary"])
+
+        for c in report["criteria"]:
+            st.markdown(f"**{c['name']}: {c['score']} / {MAX_PER_CRITERION}**")
+            st.progress(c["score"] / MAX_PER_CRITERION)
+            st.write(c["feedback"])
+            st.caption(f"Evidence: \"{c['evidence']}\"")
+
+        col1, col2 = st.columns(2)
+        with col1:
+            st.subheader("✅ Strengths")
+            for s in report["strengths"]:
+                st.write(f"- {s}")
+        with col2:
+            st.subheader("🔧 To improve")
+            for s in report["improvements"]:
+                st.write(f"- {s}")
+
+        st.caption(
+            "This is formative feedback to help you learn. It is not a replacement for exams."
+        )
+
+with st.expander("How is the score calculated? (rubric)"):
+    for name, r in RUBRIC.items():
+        st.markdown(f"**{name}**: {r['meaning']}")
+        st.write(f"0 = {r['0']}")
+        st.write(f"1 = {r['1']}")
+        st.write(f"2 = {r['2']}")
+
 # Sidebar: Pip's live understanding state
 state = st.session_state.state
 with st.sidebar:
@@ -61,4 +110,5 @@ with st.sidebar:
     if st.button("Start over"):
         st.session_state.history = []
         st.session_state.state = new_state()
+        st.session_state.report = None
         st.rerun()
