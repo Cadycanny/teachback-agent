@@ -10,8 +10,9 @@ from rubric import CRITERIA, MAX_PER_CRITERION, MAX_TOTAL, rubric_text
 # If you get "model not found", copy the current Flash model name from aistudio.google.com
 MODEL = "gemini-3.5-flash-lite"
 
-MAX_QUESTIONS = 5
-CLOSING_MESSAGE = "Thanks, I think I understand it now! Let me work out how well you explained it."
+MIN_QUESTIONS = 3  # Pip never finishes before it has asked this many questions
+MAX_QUESTIONS = 5  # Pip always finishes by this point
+CLOSING_MESSAGE = "Thanks, those are all my questions! Let me work out how well you explained it."
 
 
 # ---------------------------------------------------------------- Pip (the agent)
@@ -23,7 +24,6 @@ class Turn(BaseModel):
     gaps: list[str]
     misconceptions: list[str]
     focus: str
-    action: Literal["ask", "finish"]
     message: str
 
 
@@ -41,25 +41,15 @@ Do these steps in order, using ONLY what the teacher has actually said:
    - topic: a short name for the topic being taught.
    - understood: points explained clearly AND correctly.
    - gaps: important parts of this topic not explained yet. Use your own knowledge to decide what matters.
-     Always list 2-4 gaps unless the teacher has genuinely covered the topic in depth, including the
-     mechanism, where it happens, and a real-world example.
+     Keep listing 2-4 gaps until the teacher has genuinely covered the topic in depth: the core
+     mechanism (how and why, not just inputs and outputs), where it happens, and a concrete example
+     or analogy. Leave gaps empty ONLY when all of that has been covered.
    - misconceptions: things the teacher said that are factually wrong. Describe briefly, without correcting.
 3. focus: in one short phrase, what you will be confused about next.
    Priority: a misconception, then a big gap, then an unclear point.
-4. action:
-   - "ask": ask one more question.
-   - "finish": you understand enough. Choose this only when ALL of these are true:
-       * there are no misconceptions left,
-       * the teacher has covered the core mechanism of the topic, not just its inputs and outputs
-         (explain WHY and HOW, and give at least one concrete example or detail beyond a definition),
-       * you have asked at least 3 questions.
-     A short, textbook-style answer is not enough to finish. Be a demanding student.
-     You MUST finish when the question number reaches the maximum.
-5. message:
-   - If action is "ask": ONE short question (max 2 sentences) in a confused, curious tone.
-     If answer_quality is "vague", politely say you did not get it and ask for an example or a
-     step-by-step explanation. If "off_topic", gently steer back to the topic.
-   - If action is "finish": a short, happy closing message (1 sentence).
+4. message: ONE short question (max 2 sentences) in a confused, curious tone, aimed at your focus.
+   If answer_quality is "vague", politely say you did not get it and ask for an example or a
+   step-by-step explanation. If "off_topic", gently steer back to the topic.
 Never reveal the answer, never lecture, never correct the teacher directly.
 Keep every list item under 12 words."""
 
@@ -119,15 +109,13 @@ def next_turn(api_key, history, state):
     )
 
     data = json.loads(response.text)
-    action = data["action"]
-    message = data["message"]
 
-    # Hard stop: the code enforces the question limit even if the model ignores it
-    if next_q >= MAX_QUESTIONS and action == "ask":
-        action = "finish"
-        message = CLOSING_MESSAGE
+    # The CODE decides when to finish, not the AI:
+    # finish only after enough questions AND nothing left to clear, or at the hard limit.
+    covered = not data["gaps"] and not data["misconceptions"]
+    done = (state["questions_asked"] >= MIN_QUESTIONS and covered) or next_q >= MAX_QUESTIONS
+    message = CLOSING_MESSAGE if done else data["message"]
 
-    done = action == "finish"
     new = {
         "topic": data["topic"],
         "understood": data["understood"],
