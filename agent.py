@@ -154,6 +154,8 @@ Rules:
 - Use your own knowledge of the topic to judge accuracy and completeness.
 - Score every criterion below as an integer from 0 to {MAX_PER_CRITERION}, following the descriptors exactly.
   When unsure between two scores, choose the lower one.
+- Be consistent: if your feedback or your improvements mention that something is missing or imprecise
+  for a criterion, that criterion cannot score 2.
 - For each criterion, return: name (exactly as written below), score, feedback (one specific, kind
   sentence), and evidence (a short quote of at most 15 words from the Teacher's own words,
   or "none" if there is nothing to quote).
