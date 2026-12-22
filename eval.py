@@ -29,7 +29,7 @@ SAMPLES = {
             "Plants make food from sunlight.",
             "It happens in the leaves.",
         ],
-        (0, 3),
+        (0, 4),
     ),
     "wrong": (
         "Photosynthesis",
